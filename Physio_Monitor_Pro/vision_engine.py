@@ -1,5 +1,9 @@
+import atexit
 import os
 import math
+import shutil
+import tempfile
+
 import numpy as np
 
 try:
@@ -34,6 +38,84 @@ def _resolve_model(filename: str) -> str:
     return filename
 
 
+_STAGED_DIR = None
+_STAGED_FILES = {}
+
+
+def _is_ascii(path: str) -> bool:
+    try:
+        path.encode("ascii")
+        return True
+    except (UnicodeEncodeError, AttributeError):
+        return False
+
+
+def _cleanup_staged() -> None:
+    global _STAGED_DIR
+    if _STAGED_DIR and os.path.isdir(_STAGED_DIR):
+        shutil.rmtree(_STAGED_DIR, ignore_errors=True)
+    _STAGED_DIR = None
+    _STAGED_FILES.clear()
+
+
+def _ascii_temp_root() -> str:
+    """A temp directory whose own path is ASCII, so the staged path stays ASCII."""
+    candidates = [tempfile.gettempdir(), os.environ.get("TEMP"), os.environ.get("TMP"), "/tmp"]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            absolute = os.path.abspath(candidate)
+        except Exception:
+            continue
+        if _is_ascii(absolute) and os.path.isdir(absolute):
+            return absolute
+    return tempfile.gettempdir()
+
+
+def _stage_ascii(path: str) -> str:
+    """Return a path MediaPipe can open, staging the file into an ASCII directory.
+
+    MediaPipe's task loader walks up from the model file to its base directory
+    and refuses to start when that path holds non-ASCII characters, which is
+    what happens on Windows under an Arabic user name or Desktop folder. Copying
+    the .task files into an ASCII temp directory sidesteps it. Every failure
+    falls back to the original path, so behaviour is unchanged when staging is
+    not needed or not possible.
+    """
+    global _STAGED_DIR
+    if not path:
+        return path
+    try:
+        absolute = os.path.abspath(path)
+    except Exception:
+        return path
+    if not os.path.exists(absolute) or _is_ascii(absolute):
+        return absolute if os.path.exists(absolute) else path
+
+    staged = _STAGED_FILES.get(absolute)
+    if staged and os.path.exists(staged):
+        return staged
+
+    try:
+        if _STAGED_DIR is None:
+            root = _ascii_temp_root()
+            candidate = tempfile.mkdtemp(prefix="physio_mediapipe_", dir=root)
+            if not _is_ascii(os.path.abspath(candidate)):
+                shutil.rmtree(candidate, ignore_errors=True)
+                return absolute
+            _STAGED_DIR = candidate
+            atexit.register(_cleanup_staged)
+        target = os.path.join(_STAGED_DIR, os.path.basename(absolute))
+        if not _is_ascii(target):
+            target = os.path.join(_STAGED_DIR, "landmarker_%d.task" % len(_STAGED_FILES))
+        shutil.copy2(absolute, target)
+        _STAGED_FILES[absolute] = target
+        return target
+    except Exception:
+        return absolute
+
+
 def create_landmarkers():
     """Initialize MediaPipe PoseLandmarker and FaceLandmarker if task files exist."""
     pose_landmarker = None
@@ -45,8 +127,10 @@ def create_landmarkers():
         from mediapipe.tasks import python as mp_python
         from mediapipe.tasks.python import vision as mp_vision
 
-        pose_path = _resolve_model("pose_landmarker_lite.task")
-        face_path = _resolve_model("face_landmarker.task")
+        # Stage the task files somewhere ASCII-only: MediaPipe's Windows loader
+        # cannot open a model whose parent path holds non-ASCII characters.
+        pose_path = _stage_ascii(_resolve_model("pose_landmarker_lite.task"))
+        face_path = _stage_ascii(_resolve_model("face_landmarker.task"))
 
         if os.path.exists(pose_path):
             pose_opts = mp_vision.PoseLandmarkerOptions(
