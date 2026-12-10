@@ -1,0 +1,143 @@
+{
+  "version": "3.0",
+  "built_utc": "2026-12-10T10:25:17.563177Z",
+  "target": "any app threshold alert. Not a disease label.",
+  "features": [
+    "hr",
+    "spo2",
+    "sbp",
+    "dbp",
+    "temp"
+  ],
+  "missing_values": "native in HistGradientBoostingClassifier; no imputation anywhere",
+  "training_rows": 3328,
+  "training_source": "eICU-CRD demo v2.0.1 complete-vitals timepoints, rule-labelled",
+  "evaluation": {
+    "split": "GroupShuffleSplit by patient, 70/30, seed 42",
+    "test_rows": 1240,
+    "test_stays": 45,
+    "metrics_by_mode": {
+      "all5": {
+        "accuracy": 1.0,
+        "balanced_accuracy": 1.0,
+        "mcc": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "auroc": 1.0,
+        "base_rate": 0.32661290322580644,
+        "n": 1240,
+        "confusion": [
+          [
+            835,
+            0
+          ],
+          [
+            0,
+            405
+          ]
+        ]
+      },
+      "no_bp": {
+        "accuracy": 0.8919354838709678,
+        "balanced_accuracy": 0.8396540252827678,
+        "mcc": 0.7553532674063428,
+        "precision": 0.9721254355400697,
+        "recall": 0.6888888888888889,
+        "f1": 0.8063583815028902,
+        "auroc": 0.8456923190655726,
+        "base_rate": 0.32661290322580644,
+        "n": 1240,
+        "confusion": [
+          [
+            827,
+            8
+          ],
+          [
+            126,
+            279
+          ]
+        ]
+      },
+      "no_temp": {
+        "accuracy": 0.9024193548387097,
+        "balanced_accuracy": 0.8607895320470171,
+        "mcc": 0.7765602322803876,
+        "precision": 0.9493670886075949,
+        "recall": 0.7407407407407407,
+        "f1": 0.8321775312066574,
+        "auroc": 0.9023523323722924,
+        "base_rate": 0.32661290322580644,
+        "n": 1240,
+        "confusion": [
+          [
+            819,
+            16
+          ],
+          [
+            105,
+            300
+          ]
+        ]
+      },
+      "device_hr_spo2": {
+        "accuracy": 0.7967741935483871,
+        "balanced_accuracy": 0.7016041990093886,
+        "mcc": 0.5216128995561641,
+        "precision": 0.8963730569948186,
+        "recall": 0.4271604938271605,
+        "f1": 0.5785953177257525,
+        "auroc": 0.7545072817328308,
+        "base_rate": 0.32661290322580644,
+        "n": 1240,
+        "confusion": [
+          [
+            815,
+            20
+          ],
+          [
+            232,
+            173
+          ]
+        ]
+      }
+    }
+  },
+  "anomaly": {
+    "reference_population": "eICU-CRD demo v2.0.1, first 24h, training patients only",
+    "fitted_on_rows": 3328,
+    "fitted_on_stays": 107,
+    "vitals": {
+      "hr": {
+        "median": 83.5,
+        "scale_1.4826mad": 17.049899999999997
+      },
+      "spo2": {
+        "median": 98.0,
+        "scale_1.4826mad": 2.9652
+      },
+      "sbp": {
+        "median": 111.0,
+        "scale_1.4826mad": 17.7912
+      },
+      "dbp": {
+        "median": 57.5,
+        "scale_1.4826mad": 12.6021
+      },
+      "temp": {
+        "median": 37.150000000000006,
+        "scale_1.4826mad": 0.8154299999999958
+      }
+    },
+    "flag_threshold": 4.046944556859572,
+    "threshold_definition": "95th percentile of the max robust-z score on the reference rows",
+    "min_vitals_required": 2,
+    "note": "Hospitalised adults, not healthy adults at home. The app uses a personal baseline instead once 30 saved sessions exist.",
+    "holdout_flag_rate": 0.08387096774193549,
+    "stays_flagged": 15,
+    "stays_not_flagged": 30,
+    "mortality_flagged": 0.3333333333333333,
+    "mortality_not_flagged": 0.03333333333333333
+  },
+  "not_a_diagnosis": "A probability that a threshold alert is present, and a deviation score. Neither names a disease and neither replaces the verdict."
+}

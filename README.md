@@ -3,14 +3,14 @@
 ![Python](https://img.shields.io/badge/Python-3.10--3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Clinical_UI-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
 ![ESP32](https://img.shields.io/badge/Hardware-ESP32_%2B_MAX30102-00979D?style=for-the-badge&logo=espressif&logoColor=white)
-![Scikit-Learn](https://img.shields.io/badge/ML-Random_Forest-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
+![Scikit-Learn](https://img.shields.io/badge/ML-Screening_%2B_Anomaly-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
 ![MediaPipe](https://img.shields.io/badge/Vision-MediaPipe_%2B_OpenCV-00A8E8?style=for-the-badge&logo=opencv&logoColor=white)
 
 **Physio Monitor AI** is a prototype that combines three signals in one Streamlit dashboard: live heart rate and SpO2 from an ESP32 with an optical PPG sensor, joint angles and repetition counts from MediaPipe pose estimation, and a facial-expression "pain index" from MediaPipe face landmarks. Each session is saved to SQLite and exported as a PDF report.
 
-The dashboard gives a triage verdict from explicit clinical thresholds (Healthy / Borderline / named alert), and a Random Forest trained on a synthetic dataset runs as a secondary screen. The thresholds are what produce the verdict; the model is not allowed to name a disease on its own. Read [What is measured and what is entered](#-what-is-measured-and-what-is-entered) before anything else in this README.
+The dashboard's verdict comes from explicit clinical thresholds (Healthy / Borderline / named alert). Beside the verdict sits an **AI second opinion**: a screening model that estimates the probability that one of those threshold alerts is present, and an anomaly score that says how far a reading sits from a reference range. Both are fitted on real charted ICU vitals, and neither one names a disease. Read [What is measured and what is entered](#-what-is-measured-and-what-is-entered) before anything else in this README.
 
-This is the v2 build of the project.
+This is the v3 build. The v2 build shipped a five-class disease classifier; [the AI layer](#-the-ai-layer-what-shipped-what-failed-what-replaced-it) explains why it was retired and what replaced it.
 
 ---
 
@@ -48,7 +48,7 @@ flowchart LR
 
     subgraph Core ["3. Dashboard & Triage (Streamlit)"]
         SER --> HS[hardware_stream.py]
-        HS --> TR[Threshold triage + RF screen]
+        HS --> TR[Threshold triage + AI second opinion]
         FSM & PAIN --> VE[vision_engine.py]
         TR & VE --> UI[app.py: 5-tab platform]
     end
@@ -70,9 +70,11 @@ flowchart LR
 * Resets telemetry to zero when the finger is lifted.
 
 ### 2. Triage (`app.py`)
-* Explicit thresholds decide the verdict: Hypoxia (SpO2 < 92), Hypertension (≥ 140/90), Fever (≥ 38.0 °C), Tachycardia (> 110 bpm), Bradycardia (< 50 bpm), Critical Fall Alert, otherwise **Healthy**, or **Borderline readings** when a value sits outside the resting range but below the alert threshold.
+* Explicit thresholds decide the verdict: Hypoxia (SpO2 < 92), Hypertension (≥ 140/90), Fever (≥ 38.0 °C), Tachycardia (> 110 bpm), Bradycardia (< 50 bpm), Critical Fall Alert, otherwise **Healthy**, or **Borderline readings** when a value sits outside the resting range but below the alert threshold. The thresholds are unchanged from v2.
 * The verdict carries no percentage. A rule-based threshold does not produce a confidence score, so the dashboard shows "Vitals in range", "Not enough evidence for a diagnosis" or "Rule-based threshold" instead of a number.
-* The Random Forest is a screen, not the verdict. It can force "Borderline readings" when every vital is in range but the model disagrees strongly. Its probability for its own top class is stored with the session for analysis; it is never displayed as a confidence in the verdict.
+* Under the verdict card there is an **AI second opinion** strip: P(alert) with every vital that was entered, P(alert) with the hand-entered blood pressure and temperature ignored, and the anomaly score with the vital that drove it.
+* When an alert rests entirely on a typed-in blood pressure or temperature, the strip says so in as many words: the device alone would not raise it. That replaces the silent 120/80/36.8 defaults the older code used.
+* The five-class disease forest and the code that could force a borderline verdict from a disease prediction are gone. Nothing in the dashboard names a disease.
 * Built-in physiological simulator so the dashboard works without hardware.
 
 ### 3. Vision and rehab (`vision_engine.py`)
@@ -82,6 +84,7 @@ flowchart LR
 
 ### 4. Sessions and reports (`session_manager.py`)
 * SQLite table of every saved session, and a one-click FPDF2 clinical report with a triage banner, a vitals table with reference ranges, and the rehab summary.
+* Saved sessions store P(alert) in the existing `confidence` column, and the PDF labels that part of the report "Clinical triage assessment (rule-based thresholds)".
 
 ---
 
@@ -92,20 +95,22 @@ Physio_Monitor_AI_v2/
 ├── README.md
 ├── .gitignore
 ├── docs/
-│   └── confusion_matrix.png
+│   ├── confusion_matrix.png                            # retired five-class model, kept for the record
+│   └── figures/                                        # cross-dataset evaluation figures
 └── Physio_Monitor_Pro/
-    ├── app.py                                          # Streamlit UI, threshold triage, simulated ECG
+    ├── app.py                                          # Streamlit UI, threshold triage, AI second opinion, simulated ECG
     ├── hardware_stream.py                              # Serial port manager and telemetry parser
     ├── vision_engine.py                                # MediaPipe pose/face angles, reps, pain index
     ├── session_manager.py                              # SQLite persistence and FPDF2 report
-    ├── train.py                                        # Trains and saves the three model artifacts
+    ├── train_v3.py                                     # Rebuilds the screening model and the anomaly reference
+    ├── train.py                                        # The retired five-class trainer, kept for the record
     ├── requirements.txt
     ├── firmware/
     │   └── esp32_max30102.ino                          # ESP32 + MAX30102/MAX30100 firmware
     ├── models/
-    │   ├── physio_monitor_rf_optimized.pkl
-    │   ├── feature_scaler.pkl
-    │   ├── le_target.pkl
+    │   ├── screening_model.pkl                         # P(threshold alert), fitted on real ICU vitals
+    │   ├── anomaly_reference.json                      # Per-vital robust reference ranges
+    │   ├── model_card.json                             # Version, target, metrics, anomaly fit
     │   ├── pose_landmarker_lite.task
     │   └── face_landmarker.task
     └── data/
@@ -137,41 +142,93 @@ No hardware? Pick **🟢 Live Physiological Simulator** in the sidebar and the d
 4. Wire VIN → VIN or 3V3, GND → GND, SDA → D21, SCL → D22. The firmware also tries the swapped order.
 5. In the sidebar choose **🔌 Arduino Nano (USB Serial)**, pick the port, 115200 baud, and press Connect.
 
-### 4. Retrain the model (optional)
+### 4. Rebuild the AI artifacts (optional)
 ```bash
-python train.py
+python train_v3.py --eicu-dir /path/to/eicu-csvs
 ```
-Writes `models/physio_monitor_rf_optimized.pkl`, `feature_scaler.pkl` and `le_target.pkl`, then prints the file sizes so a truncated write is obvious. The shipped artifacts were produced by this script with `random_state=42` and an 80/20 split, under scikit-learn 1.7.2, which is the version pinned in `requirements.txt`. The `.pkl` files are pickles: loading them under a different scikit-learn version raises `InconsistentVersionWarning` and may change predictions, so retrain if you change the version.
+The directory must contain `patient.csv.gz`, `vitalPeriodic.csv.gz` and `vitalAperiodic.csv.gz` from the eICU-CRD Demo v2.0.1. The script writes `models/screening_model.pkl`, `models/anomaly_reference.json` and `models/model_card.json`, and refuses to run without those files rather than falling back to the synthetic dataset. scikit-learn 1.7.2, Python 3.10, `random_state=42`.
 
 ---
 
-## 📊 Results
+## 🧠 The AI layer: what shipped, what failed, what replaced it
 
-Random Forest, 60,000-row synthetic dataset, 80/20 hold-out split, `random_state=42`, scikit-learn 1.7.2:
+### 1. What v2 shipped: five disease classes
+The v2 dashboard loaded a Random Forest that classified a reading into one of five classes (Healthy, Asthma, Diabetes Mellitus, Heart Disease, Hypertension) and could force a "Borderline" verdict when it disagreed with the thresholds. Trained on a 60,000-row **synthetic** CSV, it scored **95.77 %** (11,492 of 12,000) on an 80/20 hold-out split, `random_state=42`, scikit-learn 1.7.2. That figure is the synthetic-CSV result for the retired model, and it is kept here only because the next section is about what happened to it.
 
-**Overall accuracy: 95.77 %** (11,492 of 12,000 correct)
+Two things were already visible in that dataset: each class was generated with its own vitals profile, so the classes are close to linearly separable, and the four alert-flag columns are exact functions of the vitals, so the forest mostly relearned the threshold table.
 
-![Confusion matrix](docs/confusion_matrix.png)
+### 2. Why it was retired: it does not transfer to real vitals
+The model was run, unchanged, on **real charted ICU vitals** from the eICU-CRD demo. On the 152 stays with a complete set of five vitals it labelled **69 % of patients Diabetes Mellitus, 25 % Healthy, and 0 % Hypertension**, while 15 % of those same patients carry a hypertension diagnosis and 26 % a cardiac diagnosis in their chart. The five classes turned out to be **five disjoint boxes in vital-sign space**, not clinical categories, so a real patient is assigned to whichever box is nearest or widest rather than to the disease they have. Where a charted diagnosis exists, the predictions show no relationship to it.
 
-| Class | Precision | Recall | F1 | Support |
+The full test, with every table, figure and limitation, is kept below in [the cross-dataset check](#-cross-dataset-check-what-happens-on-real-icu-vitals). It is the reason the AI layer looks the way it does.
+
+### 3. What replaced it: a screening model and an anomaly layer
+Both are fitted on **real** charted vitals from the eICU-CRD demo, not on the synthetic CSV.
+
+1. **Screening** (`models/screening_model.pkl`): the probability that one of the app's own threshold alerts is present.
+2. **Anomaly** (`models/anomaly_reference.json`): per-vital robust reference ranges; a reading is flagged when one vital sits far outside them. No labels involved.
+
+**The target.** The first attempt used "Healthy versus everything else the rule can return". On real vitals that target is degenerate: the rule flags **91 %** of ICU readings as needs-attention, mostly because a diastolic pressure under 60 mmHg is ordinary in a monitored patient, so "always say needs attention" scores 93.4 % and no model can beat it. The shipped target is **any threshold alert** (Hypoxia, Hypertension, Fever, Tachycardia, Bradycardia, Fall), which is 33 % of the 1,240 held-out readings (32.7 % by the model card's own count).
+
+| Target | Base rate on real readings | AUROC from HR + SpO2 only | Balanced accuracy |
+| :--- | ---: | ---: | ---: |
+| needs attention (Healthy vs the rest) | 91 % | 0.666 | 0.506 |
+| any threshold alert | 33 % | 0.755 | 0.702 |
+
+**Training and split.** 3,328 complete-vital timepoints from the first 24 h of 107 ICU stays, labelled by running the app's own rule on them. Hold-out: 1,240 readings from 43 patients across 45 stays, split by patient so no patient appears on both sides. Missing values are passed through as missing; `HistGradientBoostingClassifier` handles them natively, so there is no imputation anywhere in the path. Adding the 60,000 synthetic rows to the training set made the real-data result worse (device-mode AUROC 0.729 against 0.755), because the synthetic CSV trips an alert on 72 % of its rows against 33 % of real ones. It is not used.
+
+**Results on real held-out patients:**
+
+| Inputs available | AUROC | Balanced accuracy | Recall (alerts caught) | Precision (alerts it raises) |
 | :--- | ---: | ---: | ---: | ---: |
-| Asthma | 0.925 | 0.932 | 0.928 | 2,316 |
-| Diabetes Mellitus | 0.953 | 0.899 | 0.926 | 2,426 |
-| Healthy | 1.000 | 1.000 | 1.000 | 2,433 |
-| Heart Disease | 0.935 | 0.996 | 0.964 | 2,446 |
-| Hypertension | 0.976 | 0.960 | 0.968 | 2,379 |
-| **Macro average** | **0.958** | **0.957** | **0.957** | 12,000 |
+| all 5 vitals | 1.000 | 1.000 | 1.000 | 1.000 |
+| BP missing | 0.845 | 0.839 | 0.689 | 0.969 |
+| temperature missing | 0.902 | 0.861 | 0.741 | 0.949 |
+| **device only (HR + SpO2)** | **0.755** | **0.702** | **0.427** | **0.896** |
 
-Feature importances: heart rate 0.193, diastolic BP 0.175, systolic BP 0.168, SpO2 0.134, temperature 0.118, the four derived alert flags 0.036–0.067, data accuracy 0.002, fall flag 0.000.
+![Screening performance by input set](docs/figures/fig_v3_screening.png)
 
-Read those numbers with two caveats:
+*Figure 1: the same model, evaluated with each input set. "Device only" is the real deployment case: heart rate and SpO2 from the sensor, nothing typed in.*
 
-* **The dataset is synthetic.** Each class was generated with its own vitals profile (for example Asthma averages 89 % SpO2, Hypertension averages 172/112 mmHg, Heart Disease averages 119.6 bpm at 159/100 mmHg), so the classes are close to linearly separable. Real clinical data is much harder and this accuracy will not transfer.
-* **The forest mostly relearns the threshold table.** The four alert-flag columns in the dataset are exact functions of the vitals, so the model has little to discover. That is why the dashboard verdict comes from explicit thresholds and the model is only a screen. To make the ML carry the project, it needs a dataset with overlapping classes and an ablation against the thresholds.
+Read the last row as the deployment number. With only what the hardware measures, the model reaches **AUROC 0.755** and catches **43 % of threshold alerts at 90 % precision**. It cannot see a blood pressure alert or a fever coming, because it has no blood pressure and no thermometer. That is the honest ceiling of a two-sensor device.
+
+The first row is perfect for a reason worth naming: with all five vitals present the model is relearning a rule that is a deterministic function of those same five numbers, so it adds nothing there. Its only job is the case where vitals are missing.
+
+**Anomaly layer.** The reference is fitted on the training patients only: per-vital median and 1.4826 × MAD, score = the largest robust z across the vitals that were actually measured, threshold = the 95th percentile of that score on the reference rows (4.05).
+
+| Where | Readings flagged |
+| :--- | ---: |
+| Held-out real patients, 5 vitals | 8.4 % |
+| Held-out real patients, HR + SpO2 only | 1.9 % |
+| Synthetic CSV, 5 vitals | 18.5 % |
+
+![Anomaly flag rates and outcome](docs/figures/fig_v3_anomaly.png)
+
+*Figure 2: left, the share of readings flagged at the 95th-percentile threshold; right, in-hospital mortality by anomaly flag on the held-out stays.*
+
+Two things follow. The synthetic CSV is not a normal population: 18.5 % of its rows fall outside the real reference range, and the burden sits where the generator put it (70.7 % of its Hypertension rows, 14.2 % of Asthma, 0 % of Healthy). And the anomaly score tracks a real outcome on the held-out stays: 5 of 15 flagged patients died in hospital against 1 of 30 unflagged (33 % against 3 %). That is a small sample; the direction is consistent with the score meaning something, and it is not evidence that the score predicts mortality. The reference is hospitalised adults, so the app scores against a **personal baseline** once 30 saved sessions exist, and says which reference it used.
+
+### 4. What the app does differently now
+* The verdict is still produced by the threshold table, in the same function, with the same thresholds.
+* The old five-class forest and its scaler and label encoder are no longer loaded, and the code that could force a borderline verdict from a disease prediction is gone.
+* The AI second opinion strip shows P(alert) with every entered vital, P(alert) with the hand-entered BP and temperature ignored, and the anomaly score with the vital driving it.
+* An alert that rests entirely on a typed-in blood pressure or temperature is labelled as such.
+* Saved sessions store P(alert) in the existing `confidence` column; the PDF calls that section "Clinical triage assessment (rule-based thresholds)".
+
+### 5. What this does not establish
+* **Not a diagnosis.** P(alert) is the probability that a threshold is crossed. It is not a probability of disease, and the app never renders it as one.
+* **152 stays, one population.** The screening model is fitted on 107 ICU stays and tested on 45, all from the eICU demo. That is small, single-population and hospital-only, and the error bars are wide.
+* **ICU vitals are not home vitals.** A model calibrated on monitored inpatients will be miscalibrated on a person at home. The personal-baseline path is a first step; the screening model needs recalibration on real home readings before its probabilities should be trusted.
+* **No paired reference measurements.** Nothing here measures the sensor against a pulse oximeter or a cuff, which remains the gap this README names below.
 
 ---
 
-## Cross-dataset check: what happens on real ICU vitals
+---
+
+## 🔬 Cross-dataset check: what happens on real ICU vitals
+
+This is the test that retired the five-class model. It is kept in full, with its own
+limitations, because it is the reason the AI layer looks the way it does.
 
 This section answers one question: **does the 95.77 % hold up outside the synthetic CSV?**
 It does not, and the reason is visible in the data rather than in the model.
@@ -236,9 +293,9 @@ on 152 stays, all of them from hospitals that record temperature routinely, most
 It is a biased subsample and it is too small for tight confidence intervals. It is still enough to
 show the model's behaviour, which is what this section reports.
 
-### 4. Result 1, the shipped model on real vitals
+### 4. Result 1, the retired five-class model on real vitals
 
-The shipped `physio_monitor_rf_optimized.pkl`, unchanged, applied to the 152 stays with a
+The v2 artifact (`physio_monitor_rf_optimized.pkl`), unchanged, applied to the 152 stays with a
 complete set of five vitals (Fall = 0 and Data Accuracy = 92.5, the two non-obtainable inputs, held
 at values the sensitivity test above shows move at most 0.7 % of predictions):
 
@@ -449,12 +506,21 @@ request.
 
 ---
 
+---
+
 ## ⚠️ Limitations and ethics
 * Academic prototype. **Not a medical device**, not validated against reference instruments, and not a substitute for clinical judgement.
 * No measurement of accuracy against a pulse oximeter, a cuff or a manual rep count yet. That is the honest gap in this project.
 * Sessions are stored unencrypted in a local SQLite file (`physio_sessions.db`) and are not anonymised. Do not put real patient data in it. The file is gitignored.
 * The pain index is a geometric heuristic on face landmarks, not a pain scale.
 * The ECG plot is generated, not recorded.
+
+---
+
+* **P(alert) is not a probability of disease.** It is the probability that one of the app's own thresholds is crossed, and the app never renders it as anything else.
+* **The AI layer is fitted on 152 ICU stays** (107 training, 45 held out), from one demo dataset, in one care setting. The numbers in [the AI layer](#-the-ai-layer-what-shipped-what-failed-what-replaced-it) carry wide error bars that the section does not compute.
+* **ICU vitals are not home vitals.** The screening model is calibrated on monitored inpatients; it needs recalibration on real home readings before its probabilities should be trusted. The anomaly layer switches to a personal baseline after 30 saved sessions for that reason.
+* The anomaly score's mortality observation (5 of 15 flagged patients against 1 of 30 unflagged, held out) rests on 45 stays. It is reported as an observation, not as a validated predictor.
 
 ---
 

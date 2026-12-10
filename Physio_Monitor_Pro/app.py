@@ -6,6 +6,8 @@ from collections import deque
 import numpy as np
 import pandas as pd
 import joblib
+
+from ai_layer import load_ai_artifacts, screen_vitals, anomaly_check, personal_reference
 import plotly.graph_objects as go
 import plotly.express as px
 import streamlit as st
@@ -156,13 +158,13 @@ def _resolve_file(filename: str) -> str:
 
 @st.cache_resource
 def load_ml_artifacts():
-    try:
-        model = joblib.load(_resolve_file("physio_monitor_rf_optimized.pkl"))
-        scaler = joblib.load(_resolve_file("feature_scaler.pkl"))
-        le_target = joblib.load(_resolve_file("le_target.pkl"))
-        return model, scaler, le_target
-    except Exception:
-        return None, None, None
+    """Load the v3 AI layer: a screening model and an anomaly reference.
+
+    Neither artifact names a disease. The old five-class forest and its label
+    encoder are gone: on real vitals they labelled 69% of ICU patients Diabetes
+    Mellitus and none of them hypertensive (see README, cross-dataset check).
+    """
+    return load_ai_artifacts()
 
 
 @st.cache_resource
@@ -187,50 +189,19 @@ def load_health_dataset():
 BORDERLINE_VERDICT = "Borderline readings"
 
 
-def _model_screen(vitals: dict, model, scaler, le_target):
-    """Run the Random Forest and return (label, probability) or (None, None).
+def run_ml_inference(vitals: dict, artifacts):
+    """Return (verdict, second_opinion).
 
-    The forest was trained on a synthetic dataset, so it is used as a screen and
-    never as the source of a disease name on the dashboard.
-    """
-    hr = float(vitals.get("hr", 0.0))
-    spo2 = float(vitals.get("spo2", 0.0))
-    sys_bp = float(vitals.get("sys_bp", 120))
-    dia_bp = float(vitals.get("dia_bp", 80))
-    temp = float(vitals.get("temp", 36.8))
-    fall_enc = 1 if str(vitals.get("fall", "No")).strip().lower() == "yes" else 0
-    acc = float(vitals.get("accuracy", 95))
+    The verdict comes from the explicit clinical thresholds and from nothing else.
+    `second_opinion` carries two numbers the dashboard shows beside it:
 
-    if model is None or scaler is None or le_target is None:
-        return None, None
+    * the screening model's probability that a threshold alert is present, given
+      every vital that was entered;
+    * the same probability with the hand-entered blood pressure and temperature
+      withheld, which is what the hardware alone can support.
 
-    try:
-        # Alert flags keep the same encoding as train.py: LabelEncoder sorts the
-        # labels alphabetically, so ABNORMAL = 0 and NORMAL = 1 (not the other way).
-        hr_alert = 1 if (60.0 <= hr <= 100.0) else 0
-        spo2_alert = 1 if (spo2 >= 95.0) else 0
-        bp_alert = 1 if (90.0 <= sys_bp <= 129.0 and 60.0 <= dia_bp <= 84.0) else 0
-        temp_alert = 1 if (36.1 <= temp <= 37.5) else 0
-
-        features = np.array(
-            [[hr, spo2, sys_bp, dia_bp, temp, fall_enc, acc, hr_alert, spo2_alert, bp_alert, temp_alert]],
-            dtype=float,
-        )
-        proba = model.predict_proba(scaler.transform(features))[0]
-        best = int(np.argmax(proba))
-        return str(le_target.inverse_transform([best])[0]), float(proba[best])
-    except Exception:
-        return None, None
-
-
-def run_ml_inference(vitals: dict, model, scaler, le_target):
-    """Return (verdict, model_probability).
-
-    The verdict comes from explicit clinical thresholds, so a reading outside the
-    resting range is reported as borderline instead of being turned into a disease
-    name the model cannot support. The second value is the forest's probability for
-    its own top class, stored with the session for analysis. It is not a confidence
-    in the verdict, and the dashboard never displays it as one.
+    Neither number renames the verdict, and neither is a diagnosis. The anomaly
+    score says how far the reading sits from the reference distribution.
     """
     hr = float(vitals.get("hr", 0.0))
     spo2 = float(vitals.get("spo2", 0.0))
@@ -239,22 +210,28 @@ def run_ml_inference(vitals: dict, model, scaler, le_target):
     temp = float(vitals.get("temp", 36.8))
     fall = str(vitals.get("fall", "No")).strip().lower() == "yes"
 
+    second = {"screening": None, "anomaly": None}
+    if hr > 0.0 and spo2 > 0.0:
+        second["screening"] = screen_vitals(vitals, artifacts)
+        second["anomaly"] = anomaly_check(vitals, artifacts,
+                                          reference=st.session_state.get("personal_reference"))
+
     if hr <= 0.0 or spo2 <= 0.0:
-        return "Waiting for Finger", None
+        return "Waiting for Finger", second
 
     # 1. Critical thresholds: one checkable number each.
     if fall:
-        return "Critical Fall Alert", None
+        return "Critical Fall Alert", second
     if spo2 < 92.0:
-        return "Hypoxia / Low SpO2", None
+        return "Hypoxia / Low SpO2", second
     if sys_bp >= 140.0 or dia_bp >= 90.0:
-        return "Hypertension", None
+        return "Hypertension", second
     if temp >= 38.0:
-        return "Fever / Elevated Temp", None
+        return "Fever / Elevated Temp", second
     if hr > 110.0:
-        return "Tachycardia", None
+        return "Tachycardia", second
     if hr < 50.0:
-        return "Bradycardia", None
+        return "Bradycardia", second
 
     # 2. Outside the resting range but short of a clinical alert: no diagnosis.
     borderline = (
@@ -269,16 +246,53 @@ def run_ml_inference(vitals: dict, model, scaler, le_target):
         or temp < 36.1
     )
     if borderline:
-        return BORDERLINE_VERDICT, None
+        return BORDERLINE_VERDICT, second
 
-    # 3. Every vital is in range. The forest may agree or ask for a repeat
-    # measurement, but it never renames the verdict.
-    model_label, model_conf = _model_screen(vitals, model, scaler, le_target)
-    if model_label is not None and model_label != "Healthy" and model_conf >= 0.60:
-        return BORDERLINE_VERDICT, None
+    # 3. Every vital is in range. The screening model cannot change that: it can
+    # only be shown next to the verdict, and the dashboard says so.
+    return "Healthy", second
 
-    confidence = round(model_conf * 100.0, 1) if model_label == "Healthy" else None
-    return "Healthy", confidence
+
+def _second_opinion_html(second: dict) -> str:
+    """Render the AI second opinion as a small strip under the verdict card."""
+    screening = (second or {}).get("screening") or {}
+    anomaly = (second or {}).get("anomaly") or {}
+    if not screening.get("available") and not anomaly.get("available"):
+        return ""
+
+    def pct(value):
+        return "—" if value is None else f"{value * 100:.0f}%"
+
+    rows = []
+    if screening.get("available"):
+        rows.append(("Screening model, all entered vitals", pct(screening.get("p_alert"))))
+        rows.append(("Same, hand-entered BP and temperature ignored", pct(screening.get("p_alert_device_only"))))
+    if anomaly.get("available"):
+        state = "outside the reference range" if anomaly.get("flagged") else "inside the reference range"
+        rows.append((f"Anomaly score ({anomaly.get('top_vital')} driving it)", f"{anomaly.get('score')} — {state}"))
+
+    body = "".join(
+        f'<div style="display:flex; justify-content:space-between; gap:18px; padding:5px 0; '
+        f'border-bottom:1px solid rgba(148,163,184,0.15);">'
+        f'<span style="color:#9ca3af; font-size:0.82rem;">{label}</span>'
+        f'<span style="color:#e5e7eb; font-size:0.85rem; font-weight:700;">{value}</span></div>'
+        for label, value in rows
+    )
+    caveat = (
+        "Second opinion only. The verdict above comes from the thresholds. "
+        "A probability that an alert is present is not a diagnosis."
+    )
+    if screening.get("available") and screening.get("p_alert", 0) >= 0.5 and screening.get("p_alert_device_only", 1) < 0.2:
+        caveat += " This alert rests on a blood pressure or temperature typed in by hand; the device alone would not raise it."
+    return (
+        '<div style="margin-top:10px; border:1px solid rgba(148,163,184,0.25); border-radius:12px; '
+        'padding:14px 16px; background:rgba(11,15,23,0.6);">'
+        '<div style="color:#9ca3af; font-size:0.78rem; letter-spacing:1px; font-weight:700; margin-bottom:8px;">'
+        'AI SECOND OPINION</div>'
+        f'{body}'
+        f'<div style="color:#6b7280; font-size:0.75rem; margin-top:9px; line-height:1.45;">{caveat}</div>'
+        '</div>'
+    )
 
 
 def update_ecg_buffer(hr: float):
@@ -336,7 +350,7 @@ if "rehab_metrics" not in st.session_state:
 if "captured_snapshot" not in st.session_state:
     st.session_state.captured_snapshot = None
 
-model, scaler, le_target = load_ml_artifacts()
+ai_artifacts = load_ml_artifacts()
 pose_landmarker, face_landmarker = load_vision_models()
 
 
@@ -458,7 +472,7 @@ def _render_live_dashboard_body():
         else:
             st.info("🖐️ ضع طرف إصبعك برفق على عدسة الحساس المضيئة لبدء القياس الحقيقي.")
 
-    diagnosis, confidence = run_ml_inference(vitals, model, scaler, le_target)
+    diagnosis, second_opinion = run_ml_inference(vitals, ai_artifacts)
 
     col_left, col_center, col_right = st.columns([1.0, 1.5, 1.0])
 
@@ -545,6 +559,8 @@ def _render_live_dashboard_body():
             f'<div class="vital-value">{vitals["fall"]}</div>',
             unsafe_allow_html=True,
         )
+
+    st.markdown(_second_opinion_html(second_opinion), unsafe_allow_html=True)
 
     st.markdown("### 📈 Real-Time Scrolling ECG Monitor (Lead II)")
     if run_ecg_stream:
@@ -747,7 +763,7 @@ with tab_vision:
 
         therapist_note = st.text_input("Session Clinical Notes", value="Completed rehab set with stable vitals.")
         if st.button("💾 Save Rehab Session to Database", use_container_width=True):
-            diag_now, conf_now = run_ml_inference(st.session_state.vitals, model, scaler, le_target)
+            diag_now, second_now = run_ml_inference(st.session_state.vitals, ai_artifacts)
             save_session(
                 patient_id=patient_id,
                 patient_name=patient_name,
@@ -757,7 +773,7 @@ with tab_vision:
                 dia_bp=st.session_state.vitals.get("dia_bp", 80),
                 temp=st.session_state.vitals.get("temp", 36.8),
                 diagnosis=diag_now,
-                confidence=conf_now or 0.0,
+                confidence=float((second_now.get('screening') or {}).get('p_alert') or 0.0),
                 reps=m["reps"],
                 pain_score=m["pain"],
                 notes=therapist_note,
@@ -771,11 +787,13 @@ with tab_vision:
 with tab_records:
     st.subheader("📋 Stored Rehabilitation Sessions & Clinical PDF Generator")
     records_df = get_all_sessions()
+    if not records_df.empty and "personal_reference" not in st.session_state:
+        st.session_state["personal_reference"] = personal_reference(records_df.to_dict("records"))
 
     if records_df.empty:
         st.info("No saved rehabilitation sessions yet. Save a session from 'AI Vision & Rehab' or take a quick snapshot below.")
         if st.button("➕ Quick-Save Current Live Vitals Snapshot"):
-            d_snap, c_snap = run_ml_inference(st.session_state.vitals, model, scaler, le_target)
+            d_snap, second_snap = run_ml_inference(st.session_state.vitals, ai_artifacts)
             save_session(
                 patient_id=patient_id,
                 patient_name=patient_name,
@@ -785,7 +803,7 @@ with tab_records:
                 dia_bp=st.session_state.vitals.get("dia_bp", 80),
                 temp=st.session_state.vitals.get("temp", 36.8),
                 diagnosis=d_snap,
-                confidence=c_snap or 0.0,
+                confidence=float((second_snap.get('screening') or {}).get('p_alert') or 0.0),
                 reps=st.session_state.rehab_metrics["reps"],
                 pain_score=st.session_state.rehab_metrics["pain"],
                 notes="Live telemetry clinical snapshot.",
@@ -838,7 +856,7 @@ with tab_manual:
             "fall": m_fall,
             "accuracy": m_acc,
         }
-        pred_disease, pred_conf = run_ml_inference(manual_vitals, model, scaler, le_target)
+        pred_disease, second_manual = run_ml_inference(manual_vitals, ai_artifacts)
 
         if pred_disease == "Healthy":
             border_color = "#10b981"
@@ -874,6 +892,9 @@ with tab_manual:
             """,
             unsafe_allow_html=True,
         )
+
+
+        st.markdown(_second_opinion_html(second_manual), unsafe_allow_html=True)
 
 
 # ==============================================================================

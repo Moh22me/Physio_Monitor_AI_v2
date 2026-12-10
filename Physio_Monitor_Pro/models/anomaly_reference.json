@@ -1,0 +1,31 @@
+{
+  "reference_population": "eICU-CRD demo v2.0.1, first 24h, training patients only",
+  "fitted_on_rows": 3328,
+  "fitted_on_stays": 107,
+  "vitals": {
+    "hr": {
+      "median": 83.5,
+      "scale_1.4826mad": 17.049899999999997
+    },
+    "spo2": {
+      "median": 98.0,
+      "scale_1.4826mad": 2.9652
+    },
+    "sbp": {
+      "median": 111.0,
+      "scale_1.4826mad": 17.7912
+    },
+    "dbp": {
+      "median": 57.5,
+      "scale_1.4826mad": 12.6021
+    },
+    "temp": {
+      "median": 37.150000000000006,
+      "scale_1.4826mad": 0.8154299999999958
+    }
+  },
+  "flag_threshold": 4.046944556859572,
+  "threshold_definition": "95th percentile of the max robust-z score on the reference rows",
+  "min_vitals_required": 2,
+  "note": "Hospitalised adults, not healthy adults at home. The app uses a personal baseline instead once 30 saved sessions exist."
+}
