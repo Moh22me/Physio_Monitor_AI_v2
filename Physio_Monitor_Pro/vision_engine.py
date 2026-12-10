@@ -28,6 +28,9 @@ POSE_CONNECTIONS = [
 FACE_OVAL_IDX = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 FACE_BROW_IDX = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 336, 296, 334, 293, 300, 285, 295, 282, 283, 276]
 FACE_EYE_IDX = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246, 362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398]
+# Nose points are skipped when drawing: the overlay marks brows, eyes and mouth.
+FACE_NOSE_IDX = {1, 2, 4, 5, 6, 19, 94, 98, 168, 195, 197, 220, 327, 440}
+
 FACE_MOUTH_NOSE_IDX = [1, 2, 98, 327, 168, 6, 197, 195, 5, 4, 61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146, 78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]
 
 
@@ -187,6 +190,7 @@ def analyze_clinical_frame(
     draw_face: bool,
     metrics: dict,
     target_reps: int = 10,
+    show_overlay: bool = True,
 ):
     """Detect body skeleton & facial pain landmarks on a single BGR frame (photo or live)."""
     if cv2 is None or frame_bgr is None:
@@ -249,29 +253,43 @@ def analyze_clinical_frame(
             metrics["pain"] = round(float((0.45 * brow_strain + 0.30 * eye_squint + 0.25 * mouth_tension) * 100.0), 1)
 
     # 3. Draw Skeleton & Facial Landmarks
+    # Light, thin and translucent: the marks must annotate the body and face
+    # without covering the eyes, nose or mouth. Every stroke is drawn on a copy
+    # and blended back at partial opacity, and the dots are hollow rings.
+    if not show_overlay:
+        return annotated, metrics
+
     if draw_body and pose_lms is not None:
         pts = [(int(lm.x * w), int(lm.y * h)) for lm in pose_lms]
+        a_i, b_i, c_i = active_tri
+        tri_ok = max(a_i, b_i, c_i) < len(pts)
+
+        bones = annotated.copy()
         for idx1, idx2 in POSE_CONNECTIONS:
             if idx1 < len(pts) and idx2 < len(pts):
-                cv2.line(annotated, pts[idx1], pts[idx2], (255, 200, 0), 2, cv2.LINE_AA)
-        for pt in pts:
-            cv2.circle(annotated, pt, 5, (16, 185, 129), -1, cv2.LINE_AA)
-            cv2.circle(annotated, pt, 6, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.line(bones, pts[idx1], pts[idx2], (255, 214, 102), 1, cv2.LINE_AA)
+        if tri_ok:
+            cv2.line(bones, pts[a_i], pts[b_i], (16, 185, 129), 2, cv2.LINE_AA)
+            cv2.line(bones, pts[b_i], pts[c_i], (16, 185, 129), 2, cv2.LINE_AA)
+        cv2.addWeighted(bones, 0.40, annotated, 0.60, 0.0, dst=annotated)
 
-        a_i, b_i, c_i = active_tri
-        if max(a_i, b_i, c_i) < len(pts):
-            cv2.line(annotated, pts[a_i], pts[b_i], (16, 185, 129), 4, cv2.LINE_AA)
-            cv2.line(annotated, pts[b_i], pts[c_i], (16, 185, 129), 4, cv2.LINE_AA)
+        dots = annotated.copy()
+        for pt in pts:
+            cv2.circle(dots, pt, 3, (236, 242, 248), 1, cv2.LINE_AA)
+        if tri_ok:
             for j_i in (a_i, b_i, c_i):
-                cv2.circle(annotated, pts[j_i], 8, (0, 230, 255), -1, cv2.LINE_AA)
+                cv2.circle(dots, pts[j_i], 6, (0, 230, 255), 1, cv2.LINE_AA)
+        cv2.addWeighted(dots, 0.65, annotated, 0.35, 0.0, dst=annotated)
+
+        if tri_ok:
             cv2.putText(
                 annotated,
                 f"{metrics['angle']:.1f} deg",
                 (pts[b_i][0] + 10, pts[b_i][1] - 10),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
+                0.6,
                 (0, 255, 200),
-                2,
+                1,
                 cv2.LINE_AA,
             )
 
@@ -279,25 +297,27 @@ def analyze_clinical_frame(
         fpts = [(int(lm.x * w), int(lm.y * h)) for lm in face_lms]
         p_val = metrics["pain"]
         p_color = (68, 68, 239) if p_val >= 65.0 else ((11, 158, 245) if p_val >= 35.0 else (129, 185, 16))
-        for idx in FACE_OVAL_IDX:
-            if idx < len(fpts):
-                cv2.circle(annotated, fpts[idx], 2, (200, 220, 255), -1, cv2.LINE_AA)
+        # Tint the pain colour toward white so it stays a light mark on skin.
+        light = tuple(int(255 - (255 - c) * 0.15) for c in p_color)
+        face_layer = annotated.copy()
         for idx in FACE_BROW_IDX:
             if idx < len(fpts):
-                cv2.circle(annotated, fpts[idx], 3, p_color, -1, cv2.LINE_AA)
+                cv2.circle(face_layer, fpts[idx], 2, light, 1, cv2.LINE_AA)
         for idx in FACE_EYE_IDX:
             if idx < len(fpts):
-                cv2.circle(annotated, fpts[idx], 2, (0, 255, 255), -1, cv2.LINE_AA)
+                cv2.circle(face_layer, fpts[idx], 2, (0, 235, 255), 1, cv2.LINE_AA)
         for idx in FACE_MOUTH_NOSE_IDX:
-            if idx < len(fpts):
-                cv2.circle(annotated, fpts[idx], 2, p_color, -1, cv2.LINE_AA)
+            if idx in FACE_NOSE_IDX or idx >= len(fpts):
+                continue
+            cv2.circle(face_layer, fpts[idx], 2, light, 1, cv2.LINE_AA)
+        cv2.addWeighted(face_layer, 0.78, annotated, 0.22, 0.0, dst=annotated)
 
-    # Top HUD Overlay
-    cv2.rectangle(annotated, (0, 0), (w, 44), (15, 23, 35), -1)
+    # Top HUD Overlay (thin strip, still part of the overlay and switchable)
+    cv2.rectangle(annotated, (0, 0), (w, 34), (15, 23, 35), -1)
     hud = (
         f"{exercise_type} ({tracking_side.split()[0]}) | "
         f"Reps: {metrics['reps']}/{target_reps} | Angle: {metrics['angle']:.1f} | Pain: {metrics['pain']:.0f}%"
     )
-    cv2.putText(annotated, hud, (12, 29), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (16, 185, 129), 2, cv2.LINE_AA)
+    cv2.putText(annotated, hud, (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (16, 185, 129), 1, cv2.LINE_AA)
 
     return annotated, metrics

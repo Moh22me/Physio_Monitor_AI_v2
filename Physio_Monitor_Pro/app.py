@@ -253,20 +253,47 @@ def run_ml_inference(vitals: dict, artifacts):
     return "Healthy", second
 
 
-def _second_opinion_html(second: dict) -> str:
-    """Render the AI second opinion as a small strip under the verdict card."""
+def _second_opinion_html(second: dict, vitals: dict | None = None, verdict: str = "") -> str:
+    """Render the AI second opinion as a small strip under the verdict card.
+
+    Probabilities are shown with a resolution that can carry meaning (`<0.1%`
+    instead of a flat `0%`) plus a plain-language band, and when the threshold
+    rule and the model disagree the strip says on screen why they disagree.
+    """
     screening = (second or {}).get("screening") or {}
     anomaly = (second or {}).get("anomaly") or {}
     if not screening.get("available") and not anomaly.get("available"):
         return ""
 
     def pct(value):
-        return "—" if value is None else f"{value * 100:.0f}%"
+        if value is None:
+            return "—"
+        if value < 0.001:
+            return "<0.1%"
+        if value > 0.999:
+            return ">99.9%"
+        return f"{value * 100:.1f}%"
+
+    def band(value):
+        if value is None:
+            return ""
+        if value < 0.05:
+            return "very unlikely"
+        if value < 0.2:
+            return "unlikely"
+        if value < 0.5:
+            return "possible"
+        if value < 0.8:
+            return "likely"
+        return "very likely"
+
+    def with_band(value):
+        return f"{pct(value)} — {band(value)}" if value is not None else "—"
 
     rows = []
     if screening.get("available"):
-        rows.append(("Screening model, all entered vitals", pct(screening.get("p_alert"))))
-        rows.append(("Same, hand-entered BP and temperature ignored", pct(screening.get("p_alert_device_only"))))
+        rows.append(("Screening model, all entered vitals", with_band(screening.get("p_alert"))))
+        rows.append(("Same, hand-entered BP and temperature ignored", with_band(screening.get("p_alert_device_only"))))
     if anomaly.get("available"):
         state = "outside the reference range" if anomaly.get("flagged") else "inside the reference range"
         rows.append((f"Anomaly score ({anomaly.get('top_vital')} driving it)", f"{anomaly.get('score')} — {state}"))
@@ -282,14 +309,50 @@ def _second_opinion_html(second: dict) -> str:
         "Second opinion only. The verdict above comes from the thresholds. "
         "A probability that an alert is present is not a diagnosis."
     )
-    if screening.get("available") and screening.get("p_alert", 0) >= 0.5 and screening.get("p_alert_device_only", 1) < 0.2:
+    if screening.get("available") and (screening.get("p_alert") or 0) >= 0.5 and (screening.get("p_alert_device_only") or 1) < 0.2:
         caveat += " This alert rests on a blood pressure or temperature typed in by hand; the device alone would not raise it."
+
+    # Why the badge above and the model can disagree, said on screen.
+    notes = []
+    v = vitals or {}
+    try:
+        spo2_now = float(v.get("spo2") or 0.0)
+        hr_now = float(v.get("hr") or 0.0)
+    except (TypeError, ValueError):
+        spo2_now = hr_now = 0.0
+    if 92.0 <= spo2_now < 95.0:
+        notes.append(
+            f"SpO2 {spo2_now:.1f}% is under the 95% resting band, which is why the badge above reads LOW SpO2, "
+            "but over the 92% hypoxia alert, so the threshold rule raises no alert. The model estimates the chance "
+            "that an alert is present, not the chance of being outside the resting band."
+        )
+    if 50.0 <= hr_now < 60.0 or 100.0 < hr_now <= 110.0:
+        notes.append(
+            f"Heart rate {hr_now:.0f} bpm sits just outside the 60-100 resting band but inside the 50-110 alert limits, "
+            "so no alert is raised."
+        )
+    p_alert = screening.get("p_alert")
+    if (
+        p_alert is not None
+        and verdict
+        and verdict not in ("Healthy", "Waiting for Finger", BORDERLINE_VERDICT)
+        and p_alert < 0.5
+    ):
+        notes.append(
+            "The threshold rule fired on a single value outside its limits while the model rates an alert unlikely. "
+            "They answer different questions: the rule checks fixed limits, the model compares the whole reading with a "
+            "hospital reference set where that pattern rarely carried an alert. Both are shown; neither replaces the other."
+        )
+    notes_html = "".join(
+        f'<div style="color:#cbd5e1; font-size:0.75rem; margin-top:7px; line-height:1.45;">{n}</div>' for n in notes
+    )
     return (
         '<div style="margin-top:10px; border:1px solid rgba(148,163,184,0.25); border-radius:12px; '
         'padding:14px 16px; background:rgba(11,15,23,0.6);">'
         '<div style="color:#9ca3af; font-size:0.78rem; letter-spacing:1px; font-weight:700; margin-bottom:8px;">'
         'AI SECOND OPINION</div>'
         f'{body}'
+        f'{notes_html}'
         f'<div style="color:#6b7280; font-size:0.75rem; margin-top:9px; line-height:1.45;">{caveat}</div>'
         '</div>'
     )
@@ -429,6 +492,23 @@ tab_live, tab_vision, tab_records, tab_manual, tab_analytics = st.tabs(
 # ==============================================================================
 # TAB 1: DYNAMIC LIVE MONITOR
 # ==============================================================================
+def _no_signal_badge_html(sensor_status: str) -> str:
+    """Badge shown in place of a number when there is no live reading."""
+    if sensor_status == "NO_SENSOR":
+        text = "⛔ SENSOR NOT DETECTED"
+    elif sensor_status == "NO_SIGNAL":
+        text = "⛔ NO SIGNAL — LAST READING CLEARED"
+    elif sensor_status == "DISCONNECTED":
+        text = "⛔ ARDUINO DISCONNECTED"
+    else:
+        text = "⏳ WAITING FINGER"
+    return (
+        '<span style="display:inline-block; margin-top:8px; padding:4px 12px; border-radius:999px; '
+        'background:rgba(148,163,184,0.12); border:1px solid rgba(148,163,184,0.35); '
+        f'color:#cbd5e1; font-size:0.72rem; font-weight:700; letter-spacing:0.6px;">{text}</span>'
+    )
+
+
 def _render_live_dashboard_body():
     vitals = st.session_state.vitals
 
@@ -459,6 +539,8 @@ def _render_live_dashboard_body():
         pill_html = '<span class="status-pill-off">● ARDUINO DISCONNECTED — WAITING FOR PORT</span>'
     elif vitals.get("sensor_status") == "NO_SENSOR":
         pill_html = '<span class="status-pill-off">● SENSOR NOT DETECTED — CHECK D21 / D22 WIRING</span>'
+    elif vitals.get("sensor_status") == "NO_SIGNAL":
+        pill_html = '<span class="status-pill-off">● NO SIGNAL FROM ESP32 — LAST READING CLEARED</span>'
     elif not vitals.get("finger_detected", False):
         pill_html = '<span class="status-pill-wait">● ESP32 CONNECTED — PLACE FINGER ON SENSOR</span>'
     else:
@@ -469,6 +551,8 @@ def _render_live_dashboard_body():
     if source_mode == "🔌 Arduino Nano (USB Serial)" and st.session_state.serial_connected and not vitals.get("finger_detected", False):
         if vitals.get("sensor_status") == "NO_SENSOR":
             st.warning("⚠️ لم يتم التعرف على الحساس على أطراف D21 / D22 — تأكد من التوصيل.")
+        elif vitals.get("sensor_status") == "NO_SIGNAL":
+            st.warning("⚠️ مفيش إشارة جاية من الحساس — آخر قراءة اتشالت من الشاشة. تأكد من كابل الـ ESP32 ومن وضع الإصبع على الحساس.")
         else:
             st.info("🖐️ ضع طرف إصبعك برفق على عدسة الحساس المضيئة لبدء القياس الحقيقي.")
 
@@ -478,26 +562,39 @@ def _render_live_dashboard_body():
 
     with col_left:
         hr_val = vitals["hr"]
-        hr_badge = (
-            '<span class="badge-wait">⏳ WAITING FINGER</span>'
-            if hr_val <= 0
-            else ('<span class="badge-normal">↑ NORMAL</span>' if 60 <= hr_val <= 100 else '<span class="badge-alert">⚠ ABNORMAL</span>')
-        )
+        spo2_val = vitals["spo2"]
+        sensor_status = str(vitals.get("sensor_status") or "")
+        # A number is only shown when a fresh reading is actually behind it.
+        signal_ok = bool(vitals.get("finger_detected", False)) and hr_val > 0 and spo2_val > 0
+        dash = '<span style="color:#6b7280;">—</span>'
+
+        if signal_ok:
+            hr_badge = (
+                '<span class="badge-normal">↑ NORMAL</span>' if 60 <= hr_val <= 100
+                else '<span class="badge-alert">⚠ ABNORMAL</span>'
+            )
+            hr_text = f"{hr_val:.1f} bpm"
+        else:
+            hr_badge = _no_signal_badge_html(sensor_status)
+            hr_text = dash
         st.markdown(
             f'<div class="vital-label">Heart Rate (Arduino)</div>'
-            f'<div class="vital-value">{hr_val:.1f} bpm</div>{hr_badge}',
+            f'<div class="vital-value">{hr_text}</div>{hr_badge}',
             unsafe_allow_html=True,
         )
 
-        spo2_val = vitals["spo2"]
-        spo2_badge = (
-            '<span class="badge-wait">⏳ WAITING FINGER</span>'
-            if spo2_val <= 0
-            else ('<span class="badge-normal">↑ NORMAL</span>' if spo2_val >= 95 else '<span class="badge-alert">⚠ LOW SPO2</span>')
-        )
+        if signal_ok:
+            spo2_badge = (
+                '<span class="badge-normal">↑ NORMAL</span>' if spo2_val >= 95
+                else '<span class="badge-alert">⚠ LOW SPO2</span>'
+            )
+            spo2_text = f"{spo2_val:.1f}%"
+        else:
+            spo2_badge = _no_signal_badge_html(sensor_status)
+            spo2_text = dash
         st.markdown(
             f'<div class="vital-label">SpO2 Level</div>'
-            f'<div class="vital-value">{spo2_val:.1f}%</div>{spo2_badge}',
+            f'<div class="vital-value">{spo2_text}</div>{spo2_badge}',
             unsafe_allow_html=True,
         )
 
@@ -511,8 +608,12 @@ def _render_live_dashboard_body():
         if diagnosis == "Waiting for Finger":
             box_border = "#f59e0b"
             diag_color = "#fbbf24"
-            conf_text = "Waiting for a finger on the sensor"
-            sub_msg = "🖐️ في انتظار وضع الإصبع على الحساس لبدء التحليل..."
+            if vitals.get("sensor_status") == "NO_SIGNAL":
+                conf_text = "No signal from the sensor — nothing is being measured"
+                sub_msg = "⛔ مفيش إشارة من الحساس، وآخر قراءة اتشالت. تأكد من الكابل ووضع الإصبع من جديد."
+            else:
+                conf_text = "Waiting for a finger on the sensor"
+                sub_msg = "🖐️ في انتظار وضع الإصبع على الحساس لبدء التحليل..."
         elif diagnosis == "Healthy":
             box_border = "#10b981"
             diag_color = "#10b981"
@@ -560,7 +661,7 @@ def _render_live_dashboard_body():
             unsafe_allow_html=True,
         )
 
-    st.markdown(_second_opinion_html(second_opinion), unsafe_allow_html=True)
+    st.markdown(_second_opinion_html(second_opinion, vitals, diagnosis), unsafe_allow_html=True)
 
     st.markdown("### 📈 Real-Time Scrolling ECG Monitor (Lead II)")
     if run_ecg_stream:
@@ -633,7 +734,9 @@ with tab_vision:
     with c_target:
         target_reps = st.number_input("Target Reps", min_value=1, max_value=100, value=10)
 
-    opt_c1, opt_c2, opt_c3 = st.columns([1.0, 1.0, 1.0])
+    opt_c0, opt_c1, opt_c2, opt_c3 = st.columns([1.0, 1.0, 1.0, 1.0])
+    with opt_c0:
+        show_overlay = st.checkbox("👁️ Show vision overlay", value=True, help="Turn off to see the raw camera frame with no landmarks or HUD.")
     with opt_c1:
         draw_body_dots = st.checkbox("🦴 Draw Full Body Skeleton & 33 Dots", value=True)
     with opt_c2:
@@ -661,6 +764,7 @@ with tab_vision:
                     draw_face_dots,
                     st.session_state.rehab_metrics,
                     target_reps,
+                    show_overlay=show_overlay,
                 )
                 st.session_state.rehab_metrics = updated_m
                 st.session_state.captured_snapshot = annotated_img
@@ -681,6 +785,7 @@ with tab_vision:
                     draw_face_dots,
                     st.session_state.rehab_metrics,
                     target_reps,
+                    show_overlay=show_overlay,
                 )
                 st.session_state.rehab_metrics = updated_m
                 st.session_state.captured_snapshot = annotated_img
@@ -719,6 +824,7 @@ with tab_vision:
                                     draw_face_dots,
                                     st.session_state.rehab_metrics,
                                     target_reps,
+                                    show_overlay=show_overlay,
                                 )
                                 st.session_state.rehab_metrics = updated_m
                                 st.session_state.captured_snapshot = annotated_img
