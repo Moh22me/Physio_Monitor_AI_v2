@@ -27,8 +27,12 @@ APP_KEYS = {"hr": "hr", "spo2": "spo2", "sbp": "sys_bp", "dbp": "dia_bp", "temp"
 DISPLAY = {"hr": "Heart rate", "spo2": "SpO2", "sbp": "Systolic BP", "dbp": "Diastolic BP", "temp": "Temperature"}
 
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
 def _resolve(filename):
-    for path in [filename, os.path.join("models", filename)]:
+    for path in [filename, os.path.join("models", filename),
+                 os.path.join(_HERE, filename), os.path.join(_HERE, "models", filename)]:
         if os.path.exists(path):
             return path
     return None

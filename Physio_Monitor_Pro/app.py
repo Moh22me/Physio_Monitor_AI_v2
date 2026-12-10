@@ -149,8 +149,13 @@ st.markdown(
 # ==============================================================================
 # 2. CACHED ML MODELS, VISION LANDMARKERS & DATASET
 # ==============================================================================
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
 def _resolve_file(filename: str) -> str:
-    for path in [filename, os.path.join("models", filename), os.path.join("data", filename), os.path.join("assets", filename)]:
+    for path in [filename, os.path.join("models", filename), os.path.join("data", filename), os.path.join("assets", filename),
+                 os.path.join(_HERE, filename), os.path.join(_HERE, "models", filename),
+                 os.path.join(_HERE, "data", filename), os.path.join(_HERE, "assets", filename)]:
         if os.path.exists(path):
             return path
     return filename

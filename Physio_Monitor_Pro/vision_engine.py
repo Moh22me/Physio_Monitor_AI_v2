@@ -34,8 +34,13 @@ FACE_NOSE_IDX = {1, 2, 4, 5, 6, 19, 94, 98, 168, 195, 197, 220, 327, 440}
 FACE_MOUTH_NOSE_IDX = [1, 2, 98, 327, 168, 6, 197, 195, 5, 4, 61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146, 78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]
 
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
 def _resolve_model(filename: str) -> str:
-    for path in [filename, os.path.join("models", filename), os.path.join("assets", filename)]:
+    for path in [filename, os.path.join("models", filename), os.path.join("assets", filename),
+                 os.path.join(_HERE, filename), os.path.join(_HERE, "models", filename),
+                 os.path.join(_HERE, "assets", filename)]:
         if os.path.exists(path):
             return path
     return filename
