@@ -1,0 +1,692 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ *
+ * Physio Monitor AI - design tokens
+ *
+ * One instrument-console language for the whole product: deep navy
+ * surfaces, a single clinical teal accent, semantic severity colours,
+ * hairline borders instead of heavy glow, and tabular numerals
+ * everywhere a value is read.
+ * ------------------------------------------------------------------ */
+@theme {
+  /* Surfaces: five steps, used in order as depth increases. */
+  --color-navy-950: #050d1c;
+  --color-navy-900: #071427;
+  --color-navy-850: #0a1a2f;
+  --color-navy-800: #0d2038;
+  --color-navy-700: #142c4a;
+
+  /* Accents. `cyan-bright` is the primary signal colour of the product. */
+  --color-cyan-bright: #2ed9c3;
+  --color-electric: #4a90f0;
+  --color-teal-glow: #23c9a4;
+  --color-pink-hot: #e4698a;
+  --color-purple-soft: #8b9df2;
+
+  /* Severity. */
+  --color-success: #34d399;
+  --color-warning: #eab04d;
+  --color-danger: #f2586c;
+
+  --color-ink: #eef4fb;
+  --color-muted: #93a7c0;
+
+  --font-display: "Sora Variable", "Sora", "Cairo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", "Cairo Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-panel: 1.125rem;
+  --radius-card: 0.875rem;
+  --radius-card-sm: 0.75rem;
+  --radius-control: 0.625rem;
+  --radius-chip: 999px;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 26px 60px -46px rgba(0, 0, 0, 0.95);
+  --shadow-raised: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 34px 80px -40px rgba(0, 0, 0, 0.9);
+  --shadow-popover: 0 26px 60px -22px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(46, 217, 195, 0.16);
+  --shadow-glow: 0 0 0 1px rgba(46, 217, 195, 0.26), 0 0 60px -26px rgba(46, 217, 195, 0.5);
+
+  --color-line: rgba(255, 255, 255, 0.09);
+  --color-line-soft: rgba(255, 255, 255, 0.055);
+  --color-field: rgba(7, 20, 39, 0.78);
+  --color-on-accent: #04141a;
+
+  --icon-sm: 1rem;
+  --icon-md: 1.125rem;
+  --icon-lg: 1.5rem;
+}
+
+:root {
+  /* Theme-dependent surfaces (overridden in light mode below). */
+  --card-bg: linear-gradient(168deg, rgba(13, 32, 56, 0.86) 0%, rgba(9, 24, 44, 0.92) 58%, rgba(7, 18, 35, 0.96) 100%);
+  --card-border: rgba(255, 255, 255, 0.075);
+  --card-border-hover: rgba(46, 217, 195, 0.32);
+  --bar-bg: rgba(5, 13, 28, 0.86);
+  --grid-line: rgba(120, 200, 235, 0.045);
+  --dot-line: rgba(140, 200, 230, 0.09);
+  --autofill-bg: #071528;
+  --gradient-text: linear-gradient(94deg, #f2f8ff 0%, #c9f5ec 44%, #2ed9c3 100%);
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-tooltip-bg: #0a1a2f;
+  --panel-sheen: radial-gradient(120% 100% at 0% 0%, rgba(46, 217, 195, 0.07) 0%, transparent 46%);
+  --readout-glow: 0 0 34px -14px rgba(46, 217, 195, 0.55);
+}
+
+/* ------------------------------------------------------------------ *
+ * Light theme. Same tokens, light values. `white` is flipped to a dark
+ * ink so every white/xx overlay in the UI becomes a subtle dark tint.
+ * ------------------------------------------------------------------ */
+:root[data-theme="light"] {
+  --color-navy-950: #eef3fa;
+  --color-navy-900: #ffffff;
+  --color-navy-850: #f6f9fd;
+  --color-navy-800: #e7eef8;
+  --color-navy-700: #d2dfef;
+  --color-white: #10233d;
+  --color-ink: #0d1f38;
+  --color-muted: #53698a;
+  --color-cyan-bright: #0d8f83;
+  --color-electric: #2563d9;
+  --color-teal-glow: #0b8a70;
+  --color-pink-hot: #b8446a;
+  --color-purple-soft: #5a54c9;
+  --color-success: #0b8a62;
+  --color-warning: #9a6708;
+  --color-danger: #c9384e;
+  --color-field: rgba(255, 255, 255, 0.95);
+  --color-on-accent: #ffffff;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 16px 36px -30px rgba(13, 31, 56, 0.4);
+  --shadow-raised: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 24px 50px -28px rgba(13, 31, 56, 0.32);
+  --shadow-popover: 0 20px 48px -18px rgba(13, 31, 56, 0.32), 0 0 0 1px rgba(13, 143, 131, 0.16);
+  --shadow-glow: 0 0 0 1px rgba(13, 143, 131, 0.22), 0 14px 40px -22px rgba(13, 143, 131, 0.35);
+  --card-bg: linear-gradient(168deg, #ffffff 0%, #f8fbff 100%);
+  --card-border: rgba(13, 31, 56, 0.09);
+  --card-border-hover: rgba(13, 143, 131, 0.34);
+  --bar-bg: rgba(255, 255, 255, 0.88);
+  --grid-line: rgba(13, 63, 100, 0.05);
+  --dot-line: rgba(13, 63, 100, 0.1);
+  --autofill-bg: #ffffff;
+  --gradient-text: linear-gradient(94deg, #0d1f38 0%, #0b4a6f 46%, #0d8f83 100%);
+  --chart-grid: rgba(13, 31, 56, 0.09);
+  --chart-tooltip-bg: #ffffff;
+  --panel-sheen: radial-gradient(120% 100% at 0% 0%, rgba(13, 143, 131, 0.05) 0%, transparent 46%);
+  --readout-glow: none;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-navy-950);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv05" 1, "cv08" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Every number a clinician reads is tabular, so digits never shift. */
+  .num,
+  .type-readout,
+  th[data-num],
+  td[data-num] {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
+  ::selection {
+    background: rgba(46, 217, 195, 0.26);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-cyan-bright);
+    outline-offset: 3px;
+    border-radius: 5px;
+  }
+
+  /* Inputs inherit the dark surface instead of the browser default. */
+  input,
+  button,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-ink);
+    -webkit-box-shadow: 0 0 0 1000px var(--autofill-bg) inset;
+    caret-color: var(--color-ink);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(147, 167, 192, 0.22);
+    border-radius: 99px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(147, 167, 192, 0.4);
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  /* ---------------------------------------------------------------- *
+   * Surfaces
+   * ---------------------------------------------------------------- */
+  .surface-card {
+    position: relative;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* A single soft light source in the top-left corner of every panel. */
+  .surface-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--panel-sheen);
+    pointer-events: none;
+  }
+
+  .surface-card > * {
+    position: relative;
+  }
+
+  .surface-card-hover {
+    transition:
+      border-color 0.3s ease,
+      box-shadow 0.3s ease,
+      transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .surface-card-hover:hover {
+    border-color: var(--card-border-hover);
+    box-shadow: var(--shadow-raised);
+    transform: translateY(-3px);
+  }
+
+  .surface-inset {
+    border: 1px solid var(--color-line-soft);
+    border-radius: var(--radius-card-sm);
+    background: color-mix(in srgb, var(--color-navy-950) 55%, transparent);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Type scale
+   * ---------------------------------------------------------------- */
+  .type-page-title {
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.018em;
+    color: var(--color-ink);
+  }
+  .type-section-title {
+    font-family: var(--font-display);
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    color: var(--color-ink);
+  }
+  .type-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+  .type-caption {
+    font-size: 0.71875rem;
+    line-height: 1.55;
+    color: var(--color-muted);
+  }
+  .type-overline {
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  /* Large instrument readout (vitals, KPIs). */
+  .type-readout {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+    color: var(--color-ink);
+  }
+
+  .type-unit {
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  /* Icon sizes. */
+  .icon-sm { width: var(--icon-sm); height: var(--icon-sm); }
+  .icon-md { width: var(--icon-md); height: var(--icon-md); }
+  .icon-lg { width: var(--icon-lg); height: var(--icon-lg); }
+
+  /* ---------------------------------------------------------------- *
+   * Form controls
+   * ---------------------------------------------------------------- */
+  .field-control {
+    width: 100%;
+    height: 2.5rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-line);
+    background: var(--color-field);
+    padding: 0 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }
+  .field-control::placeholder { color: rgba(147, 167, 192, 0.5); }
+  .field-control:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.18); }
+  .field-control:focus {
+    outline: none;
+    border-color: rgba(46, 217, 195, 0.6);
+    box-shadow: 0 0 0 3px rgba(46, 217, 195, 0.16);
+  }
+  .field-control:disabled { opacity: 0.5; cursor: not-allowed; }
+  .field-control[aria-invalid="true"] { border-color: rgba(242, 88, 108, 0.65); }
+  textarea.field-control { height: auto; padding: 0.5rem 0.75rem; }
+
+  .divider { height: 1px; width: 100%; background: var(--color-line-soft); border: 0; }
+
+  /* ---------------------------------------------------------------- *
+   * Chrome
+   * ---------------------------------------------------------------- */
+  .glass-bar {
+    background: var(--bar-bg);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+
+  .grid-backdrop {
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 56px 56px;
+    background-position: center;
+  }
+
+  .dot-backdrop {
+    background-image: radial-gradient(var(--dot-line) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  .text-gradient {
+    background: var(--gradient-text);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .glow-frame {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .hairline {
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(46, 217, 195, 0.3) 30%,
+      rgba(139, 157, 242, 0.28) 70%,
+      transparent 100%
+    );
+  }
+
+  /* Thin accent line that sits at the top edge of an active panel. */
+  .top-accent {
+    position: absolute;
+    inset-inline: 1rem;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--color-cyan-bright), transparent);
+    opacity: 0.55;
+  }
+
+  /* Small status LED. */
+  .led {
+    position: relative;
+    display: inline-block;
+    height: 0.375rem;
+    width: 0.375rem;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .led::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    opacity: 0.35;
+    animation: led-ping 2.4s ease-out infinite;
+  }
+
+  /* Segmented control used for source and filter choices. */
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-line-soft);
+    background: color-mix(in srgb, var(--color-navy-950) 60%, transparent);
+  }
+  .segmented-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border-radius: 0.55rem;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--color-muted);
+    transition: color 0.18s ease, background-color 0.18s ease;
+  }
+  .segmented-item:hover { color: var(--color-ink); }
+  .segmented-item[aria-pressed="true"],
+  .segmented-item[data-active="true"] {
+    color: var(--color-ink);
+    background: color-mix(in srgb, var(--color-cyan-bright) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-cyan-bright) 30%, transparent);
+  }
+
+  /* Range slider, restyled per browser. */
+  .slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 22px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--color-cyan-bright) 0%,
+      var(--color-cyan-bright) var(--fill, 50%),
+      rgba(255, 255, 255, 0.12) var(--fill, 50%),
+      rgba(255, 255, 255, 0.12) 100%
+    );
+  }
+  .slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 16px;
+    width: 16px;
+    margin-top: -6px;
+    border-radius: 999px;
+    background: #f2f8ff;
+    border: 3px solid var(--color-cyan-bright);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .slider:hover::-webkit-slider-thumb {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 5px rgba(46, 217, 195, 0.16);
+  }
+  .slider::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .slider::-moz-range-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-cyan-bright);
+  }
+  .slider::-moz-range-thumb {
+    height: 14px;
+    width: 14px;
+    border-radius: 999px;
+    background: #f2f8ff;
+    border: 3px solid var(--color-cyan-bright);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Motion - kept subtle, and switched off for reduced-motion users.
+ * ------------------------------------------------------------------ */
+@keyframes ecg-dash {
+  to {
+    stroke-dashoffset: -1520;
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes float-soft {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes led-ping {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* Sweeping highlight that crosses the ECG paper, like a monitor sweep bar. */
+@keyframes sweep-x {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(110%);
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -160% 0;
+  }
+  to {
+    background-position: 260% 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ecg-line {
+  stroke-dasharray: 300 1220;
+  animation: ecg-dash 4.6s linear infinite;
+}
+
+.spin-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin-slow 32s linear infinite;
+}
+
+.spin-slower {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin-slow 54s linear infinite reverse;
+}
+
+.pulse-soft {
+  animation: pulse-soft 2.8s ease-in-out infinite;
+}
+
+.float-soft {
+  animation: float-soft 7s ease-in-out infinite;
+}
+
+.sweep-x {
+  animation: sweep-x 4.2s linear infinite;
+}
+
+.shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  background-size: 220% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+.rise-in {
+  animation: rise-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Skip link, visible only on keyboard focus. */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -100px;
+  z-index: 100;
+  border-radius: 0.75rem;
+  background: var(--color-cyan-bright);
+  color: var(--color-on-accent);
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+  transition: top 0.2s ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* Gentle heartbeat scale on the heart render. */
+@keyframes heart-beat {
+  0%, 100% { transform: scale(1); }
+  12% { transform: scale(1.025); }
+  24% { transform: scale(1); }
+}
+.heart-beat {
+  animation: heart-beat var(--beat, 0.8s) ease-in-out infinite;
+}
+
+/* Toast entrance. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-in { animation: toast-in 0.22s ease-out both; }
+
+/* Right-to-left: Arabic text uses the Cairo font, and a few decorative parts mirror. */
+:root[dir="rtl"] body {
+  font-family: "Cairo Variable", "Cairo", var(--font-sans);
+}
+:root[dir="rtl"] h1,
+:root[dir="rtl"] h2,
+:root[dir="rtl"] h3,
+:root[dir="rtl"] h4 {
+  font-family: "Cairo Variable", "Cairo", var(--font-display);
+  letter-spacing: 0;
+}
+:root[dir="rtl"] .type-overline {
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+:root[dir="rtl"] .type-readout {
+  letter-spacing: 0;
+}
+:root[dir="rtl"] .rtl-flip {
+  transform: scaleX(-1);
+}
+:root[dir="rtl"] svg.lucide-arrow-right,
+:root[dir="rtl"] svg.lucide-arrow-left,
+:root[dir="rtl"] svg.lucide-chevron-right,
+:root[dir="rtl"] svg.lucide-chevron-left,
+:root[dir="rtl"] svg.lucide-arrow-up-right {
+  transform: scaleX(-1);
+}
+:root[dir="rtl"] .text-gradient {
+  padding-block: 0.12em;
+  line-height: 1.35;
+}
